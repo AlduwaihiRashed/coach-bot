@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 # ─── Config ──────────────────────────────────────────────────────────────────
 BOT_TOKEN     = os.environ["BOT_TOKEN"]           # set in environment
 SHEET_NAME    = os.environ.get("SHEET_NAME", "FitnessTracker")
+GOOGLE_CREDS_JSON = os.environ.get("GOOGLE_CREDS_JSON")
 CREDS_FILE    = os.environ.get("GOOGLE_CREDS", "credentials.json")
 
 # ─── Google Sheets Setup ─────────────────────────────────────────────────────
