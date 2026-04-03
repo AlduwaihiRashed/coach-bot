@@ -28,9 +28,14 @@ CREDS_FILE    = os.environ.get("GOOGLE_CREDS", "credentials.json")
 SCOPES = ["https://spreadsheets.google.com/feeds", "https://www.googleapis.com/auth/drive"]
 
 def get_sheets():
-    creds = Credentials.from_service_account_file(CREDS_FILE, scopes=SCOPES)
-    gc    = gspread.authorize(creds)
-    sh    = gc.open(SHEET_NAME)
+    if GOOGLE_CREDS_JSON:
+        import json
+        info  = json.loads(GOOGLE_CREDS_JSON)
+        creds = Credentials.from_service_account_info(info, scopes=SCOPES)
+    else:
+        creds = Credentials.from_service_account_file(CREDS_FILE, scopes=SCOPES)
+    gc = gspread.authorize(creds)
+    sh = gc.open(SHEET_NAME)
     return {
         "metrics":   sh.worksheet("BodyMetrics"),
         "nutrition": sh.worksheet("NutritionLog"),
