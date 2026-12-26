@@ -1,0 +1,9 @@
+services:
+  coach:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - coach-data:/app/data
+volumes:
+  coach-data:
