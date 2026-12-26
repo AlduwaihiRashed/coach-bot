@@ -179,3 +179,44 @@ def test_midnight_prompt(t):
     tomorrow.message("Rice 100 2 20 1")
     assert tomorrow.totals(t.day, t.day)[0] == 0
     assert tomorrow.totals(tomorrow.day, tomorrow.day)[0] == 100
+
+
+def test_cardio_day(t):
+    source = "Friday - Run\nCardio"
+    t.action("plan")
+    t.message(source)
+    t.action("confirm", source)
+    _, rows = t.action("start", 1, "Friday")
+    km, treadmill = rows[0]
+    assert "distance" in t.action(*km[1])[0]
+    assert "5.25 km" in t.message("5.25")[0]
+    assert "incline" in t.action(*treadmill[1])[0]
+    t.message("30 6 3.5")
+    assert "3.5%" in t.action("cardio", 1)[1][1][0][0]
+    for summary in (t.action("finish", 1)[0], t.report(t.today)[0]):
+        assert "2 entries · 8.25 km · Treadmill 30 min" in summary
+        assert "0 sets · 0 kg" in summary
+    assert "8.25 km" in t.action("history", 1)[0]
+    t.action("delete", "cardio", 2)
+    assert "1 entry · 5.25 km" in t.report(t.today)[0]
+    assert "Cardio" not in t.report(t.today - timedelta(days=1))[0]
+
+
+def test_extra_cardio(t):
+    start(t)
+    t.message("80 8 h")
+    assert any(label == "Add cardio" for row in t.workout()[1] for label, _ in row)
+    for kind, invalid in (
+        ("KM", "0"),
+        ("KM", "3 4"),
+        ("Treadmill", "30 6"),
+        ("Treadmill", "30 0 1"),
+    ):
+        t.action("cardio", 1, kind)
+        with pytest.raises(ValueError):
+            t.message(invalid)
+    t.action("cardio", 1, "Treadmill")
+    t.message("15 8 0")
+    summary = t.action("finish", 1)[0]
+    assert "1 sets · 640 kg" in summary
+    assert "1 entry · 2.00 km" in summary

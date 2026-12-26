@@ -1,6 +1,6 @@
 # Coach Bot
 
-Single-owner Telegram tracker. Python 3.14, SQLite, long polling. No model or Google account required. See the separate [Proxmox rollout](docs/proxmox.md) and [AI implementation](docs/ai.md) plans.
+Single-owner Telegram tracker. Python 3.14, SQLite, long polling. No model or Google account required. See the [AI implementation plan](docs/ai.md).
 
 ## Run locally
 
@@ -33,7 +33,7 @@ Saturday - Pull
 Row 3x8-12
 ```
 
-3. Workout → select any day. Send `80 8 h` for kg, reps and satisfaction. Paste multiple lines or tap High, Mid or Low to reuse suggested numbers. High means satisfied at approximately zero reps in reserve. Low can mean fatigue or capacity left. Add the reason if useful. Use 0 for unweighted sets. Volume counts entered kg × reps only. Tap Workout to switch exercises, add one or finish. A session stays on its start date across midnight.
+3. Workout → select any day. Send `80 8 h` for kg, reps and satisfaction. Paste multiple lines or tap High, Mid or Low to reuse suggested numbers. High means satisfied at approximately zero reps in reserve. Low can mean fatigue or capacity left. Add the reason if useful. Use 0 for unweighted sets. Volume counts entered kg × reps only. Tap Workout to switch exercises, add one or finish. A session stays on its start date across midnight. Add `Cardio` on its own line under any training day, including a cardio-only day, or tap Add cardio during a workout. KM takes distance only. Treadmill takes minutes, km/h and incline percent in one message, e.g. `30 6 3`. Finish and weekly reports include total distance (including treadmill speed × hours) and treadmill minutes.
 4. Send `Chicken rice 650 45 70 21` or just the four numbers. Arabic meal names also work. Food includes favorites, past dates, corrections and a completeness flag. A past date applies to the next manual meal. Photos always add to today after portion confirmation. Numeric product codes and GS1 /01/ links are supported. Check the per-100 g/ml basis against the label. Uncached codes go to [Open Food Facts](https://world.openfoodfacts.org/) (ODbL). Photos are decoded locally after Telegram delivery. Missing products can be entered manually and cached.
 5. Body → send `82.4 18.2 38.1 fasted pre` for kg, fat percentage, optional skeletal muscle kg and conditions. Or send `weight 82.4 18.2` directly. Use buttons for food and training state. Delete and re-enter incorrect measurements.
 6. Reports shows seven days including today, session details, measurements and simple weight/fat trends. Earlier week moves back seven days. These are on-demand numerical summaries. Scheduled coaching and free-text meal estimation are planned separately.

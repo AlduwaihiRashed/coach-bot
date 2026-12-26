@@ -11,7 +11,8 @@ Bench Press 4x6-8
 Incline DB Press 3x8-12
 
 Saturday - Pull
-Barbell Row 3x8"""
+Barbell Row 3x8
+Cardio"""
 FOOD = "Send name and kcal protein carbs fat, e.g. Chicken rice 650 45 70 21. Or send a barcode photo."
 BODY = "Send kg, fat %, optional skeletal muscle kg and conditions. Example: 82.4 18.2 38.1 fasted pre"
 SET = "Send kg reps high/mid/low, e.g. 80 8 h. Use one line per set."
@@ -27,6 +28,8 @@ def connect(path):
     CREATE TABLE IF NOT EXISTS plans(id INTEGER PRIMARY KEY,day TEXT,source TEXT);
     CREATE TABLE IF NOT EXISTS sessions(id INTEGER PRIMARY KEY,plan INTEGER REFERENCES plans,day TEXT,start TEXT,end TEXT,name TEXT,items TEXT);
     CREATE UNIQUE INDEX IF NOT EXISTS active ON sessions((1)) WHERE end IS NULL;
+    CREATE TABLE IF NOT EXISTS cardio(id INTEGER PRIMARY KEY AUTOINCREMENT,session INTEGER REFERENCES sessions,km REAL NOT NULL,minutes REAL,speed REAL,incline REAL);
+    CREATE INDEX IF NOT EXISTS cardio_session ON cardio(session);
     CREATE TABLE IF NOT EXISTS lifts(id INTEGER PRIMARY KEY AUTOINCREMENT,session INTEGER REFERENCES sessions,exercise TEXT,at TEXT,kg REAL,reps INTEGER,rating TEXT,reason TEXT);
     CREATE TABLE IF NOT EXISTS meals(id INTEGER PRIMARY KEY AUTOINCREMENT,day TEXT,at TEXT,name TEXT,kcal REAL,p REAL,c REAL,f REAL);
     CREATE TABLE IF NOT EXISTS targets(day TEXT,kind TEXT,kcal REAL,p REAL,c REAL,f REAL,PRIMARY KEY(day,kind));
@@ -53,6 +56,16 @@ def plan(source):
             if current in result:
                 raise ValueError("Duplicate day")
             result[current] = (header[2], [])
+            continue
+        if current and line.lower() == "cardio":
+            title, items = result[current]
+            if (
+                title.lower() == "rest"
+                or len(items) >= 16
+                or any(i[0].lower() == "cardio" for i in items)
+            ):
+                raise ValueError("Check cardio day or duplicate.")
+            items.append(["Cardio", 1, None])
             continue
         m = re.fullmatch(r"(.{1,48}?)\s+(\d+)\s*[x×X]\s*(\d+)(?:[-–](\d+))?", line)
         if not m or not current:
@@ -193,6 +206,10 @@ class Tracker:
         if p:
             text += f"\nPlan since {p['day']} · Week {(self.today - date.fromisoformat(p['day'])).days // 7 + 1}"
         for i, (name, n, r) in enumerate(items):
+            if r is None:
+                if not s:
+                    text += "\nCardio · ⬜"
+                continue
             done = (
                 self.one(
                     "SELECT count(*) FROM lifts WHERE session=? AND exercise=?",
@@ -210,6 +227,21 @@ class Tracker:
             )
             if s and not s["end"]:
                 rows.append([button(name, "exercise", s["id"], i)])
+        if s:
+            summary = self.cardio_summary("session=?", s["id"])
+            planned = any(item[2] is None for item in items)
+            if summary or planned:
+                text += summary or "\nCardio · ⬜"
+            if not s["end"]:
+                rows.append(
+                    [
+                        button(
+                            "Cardio" if planned or summary else "Add cardio",
+                            "cardio",
+                            s["id"],
+                        )
+                    ]
+                )
         if p and not items:
             for i in range(1, 8):
                 d = DAYS[(self.today.weekday() + i) % 7]
@@ -301,8 +333,43 @@ class Tracker:
         )
         return text, rows
 
+    def cardio_summary(self, where, *args):
+        count, km, minutes, treadmill = self.one(
+            f"""SELECT count(*),total(km),total(minutes),count(minutes)
+            FROM cardio JOIN sessions ON sessions.id=cardio.session WHERE {where}""",
+            *args,
+        )
+        if not count:
+            return ""
+        unit = "entry" if count == 1 else "entries"
+        text = f"\n✅ Cardio · {count} {unit} · {km:.2f} km"
+        if treadmill:
+            text += f" · Treadmill {minutes:g} min"
+        return text
+
+    def cardio(self, session):
+        rows = []
+        if not session["end"]:
+            rows.append(
+                [
+                    button(kind, "cardio", session["id"], kind)
+                    for kind in ("KM", "Treadmill")
+                ]
+            )
+        for entry in self.sql(
+            "SELECT * FROM cardio WHERE session=? ORDER BY id DESC LIMIT 60",
+            (session["id"],),
+        ):
+            label = f"{entry['km']:.2f} km"
+            if entry["minutes"]:
+                label += f" · {entry['minutes']:g} min · {entry['speed']:g} km/h · {entry['incline']:g}%"
+            rows.append([button("Delete " + label, "delete", "cardio", entry["id"])])
+        return "Cardio · choose a type or remove an entry", rows + [[go(MENU[1])]]
+
     def exercise(self, s, i, kg=None, reps=None):
         name, n, target = json.loads(s["items"])[i]
+        if target is None:
+            return self.cardio(s)
         sets = self.sql(
             "SELECT * FROM lifts WHERE session=? AND exercise=? ORDER BY id",
             (s["id"], name),
@@ -378,7 +445,9 @@ class Tracker:
         return text + "\n" + SET, rows
 
     def lift(self, s, i, text, count=None):
-        name = json.loads(s["items"])[i][0]
+        name, _, target = json.loads(s["items"])[i]
+        if target is None:
+            raise ValueError("Open Cardio to log distance or treadmill.")
         if (
             count is not None
             and count
@@ -413,6 +482,7 @@ class Tracker:
             end,
         )
         text = f"📈 {start} – {end}\n🏋️ {count('sessions')} sessions · {stats[0]} sets · {stats[1]:g} kg volume\nHigh {stats[2]:g} · Mid {stats[3]:g} · Low {stats[4]:g}"
+        text += self.cardio_summary("day BETWEEN ? AND ?", start, end)
         text += (
             "\n\n🍽 Logged · "
             + macros(self.totals(start, end))
@@ -521,6 +591,30 @@ class Tracker:
         if self.get("prompt_day") != self.day:
             mode = ["auto"]
         self.put("prompt", None)
+        if mode[0] == "cardio":
+            _, sid, kind = mode
+            s = self.active()
+            if not s or s["id"] != sid:
+                raise ValueError("Session closed.")
+            minutes = speed = incline = None
+            if kind == "KM":
+                if not re.fullmatch(NUM, text) or not 0 < float(text) <= 10000:
+                    raise ValueError("Send a positive distance in km, e.g. 5.2")
+                km = float(text)
+            else:
+                if not re.fullmatch(rf"{NUM}\s+{NUM}\s+-?{NUM}", text):
+                    raise ValueError("Send minutes, km/h and incline %, e.g. 30 6 3")
+                minutes, speed, incline = map(float, text.split())
+                if not (
+                    0 < minutes <= 1440 and 0 < speed <= 100 and -100 <= incline <= 100
+                ):
+                    raise ValueError("Check treadmill minutes, speed and incline.")
+                km = minutes * speed / 60
+            self.sql(
+                "INSERT INTO cardio(session,km,minutes,speed,incline) VALUES(?,?,?,?,?)",
+                (sid, km, minutes, speed, incline),
+            )
+            return self.workout()
         if mode[0] == "editmeal":
             m = self.record("meals", mode[1])
             parts = text.rsplit(maxsplit=4)
@@ -769,10 +863,17 @@ class Tracker:
             return self.overview()
         if op == "history":
             s = self.record("sessions", a[0])
-            return f"{s['name']}\n{s['start']} → {s['end'] or 'active'}", [
+            rows = [
                 [button(x[0], "sets", s["id"], i)]
                 for i, x in enumerate(json.loads(s["items"]))
+                if x[2] is not None
             ]
+            summary = self.cardio_summary("session=?", s["id"])
+            if summary:
+                rows.append([button("Cardio", "cardio", s["id"])])
+            return f"{s['name']}\n{s['start']} → {s['end'] or 'active'}" + summary, rows
+        if op == "cardio" and len(a) == 1:
+            return self.cardio(self.record("sessions", a[0]))
         if op == "sets":
             name = json.loads(self.record("sessions", a[0])["items"])[a[1]][0]
             return name + " · tap to correct a set", [
@@ -808,6 +909,13 @@ class Tracker:
             return self.overview()
         if not s or s["id"] != a[0]:
             return self.overview()
+        if op == "cardio":
+            hint = (
+                "Send distance in km, e.g. 5.2"
+                if a[1] == "KM"
+                else "Send minutes, speed (km/h) and incline (%), e.g. 30 6 3"
+            )
+            return self.prompt(hint, "cardio", *a)
         if op == "timer":
             self.put("timer", (self.now + timedelta(seconds=a[2])).timestamp())
             text, rows = self.exercise(s, a[1])
@@ -826,6 +934,7 @@ class Tracker:
                 (self.now - self.now.fromisoformat(s["start"])).total_seconds() / 60
             )
             text = f"✅ {s['name']} · {minutes} min · {n} sets · {v:g} kg volume"
+            text += self.cardio_summary("session=?", s["id"])
             for r in self.sql(
                 """SELECT exercise,max(kg) AS best FROM lifts WHERE session=? GROUP BY exercise""",
                 (s["id"],),
